@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+policy_path="$repo_root/hook-doc-policy.json"
+
+if [[ ! -f "$policy_path" ]]; then
+  echo "Missing hook policy file: hook-doc-policy.json"
+  echo "Create it from the template before committing."
+  exit 1
+fi
+
+if ! command -v python >/dev/null 2>&1; then
+  if command -v python3 >/dev/null 2>&1; then
+    py_cmd="python3"
+  else
+    echo "Python is required for this hook (JSON parsing)."
+    exit 1
+  fi
+else
+  py_cmd="python"
+fi
+
+staged_files="$(git diff --cached --name-only)"
+if [[ -z "$staged_files" ]]; then
+  exit 0
+fi
+
+analysis="$($py_cmd - <<'PY'
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+repo_root = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip()
+policy_path = pathlib.Path(repo_root) / "hook-doc-policy.json"
+policy = json.loads(policy_path.read_text(encoding="utf-8"))
+
+staged = subprocess.check_output(["git", "diff", "--cached", "--name-only"], text=True).splitlines()
+
+code_patterns = [re.compile(p) for p in policy.get("code_patterns", [])]
+doc_patterns = [re.compile(p) for p in policy.get("required_doc_patterns", [])]
+mode = str(policy.get("mode", "strict")).strip().lower() or "strict"
+
+def match_any(path: str, patterns):
+    return any(p.search(path) for p in patterns)
+
+code_changed = any(match_any(path, code_patterns) for path in staged)
+docs_updated = any(match_any(path, doc_patterns) for path in staged)
+
+print(f"mode={mode}")
+print(f"code_changed={'1' if code_changed else '0'}")
+print(f"docs_updated={'1' if docs_updated else '0'}")
+PY
+)"
+
+mode="strict"
+code_changed="0"
+docs_updated="0"
+
+while IFS='=' read -r key value; do
+  case "$key" in
+    mode) mode="$value" ;;
+    code_changed) code_changed="$value" ;;
+    docs_updated) docs_updated="$value" ;;
+  esac
+done <<< "$analysis"
+
+if [[ "$code_changed" != "1" ]]; then
+  exit 0
+fi
+
+if [[ "$docs_updated" == "1" ]]; then
+  echo "Documentation/changelog update detected."
+  exit 0
+fi
+
+echo ""
+echo "=============================================="
+echo "   DOCUMENTATION + CHANGELOG CHECK"
+echo "=============================================="
+echo "Code/config changes were staged without matching docs/changelog updates."
+echo "Expected one of required_doc_patterns from hook-doc-policy.json"
+echo "Examples: README.md, docs/*, CHANGELOG.md"
+echo ""
+echo "AI_ACTION_REQUIRED=true"
+echo "AI_ACTION=Update documentation and changelog files, stage them, then retry commit"
+echo "AI_POLICY_FILE=hook-doc-policy.json"
+echo "AI_STAGED_FILES_START"
+printf "%s\n" "$staged_files"
+echo "AI_STAGED_FILES_END"
+echo ""
+
+if [[ "$mode" == "strict" ]]; then
+  echo "Commit blocked (strict mode)."
+  echo "Human: update docs/changelog and run git add before committing again."
+  echo "AI agent: apply docs/changelog updates now, stage them, then re-run commit."
+  exit 1
+fi
+
+read -r -p "Reminder mode: continue with commit? [y/N] " response
+case "$response" in
+  [yY]|[yY][eE][sS])
+    echo "Proceeding with commit."
+    exit 0
+    ;;
+  *)
+    echo "Commit cancelled."
+    exit 1
+    ;;
+esac

@@ -1,0 +1,26 @@
+{
+  "mode": "strict",
+  "code_patterns": [
+    "\\.py$",
+    "\\.js$",
+    "\\.ts$",
+    "\\.tsx$",
+    "\\.jsx$",
+    "\\.html$",
+    "\\.css$",
+    "\\.scss$",
+    "\\.sql$",
+    "(^|/)Dockerfile$",
+    "(^|/)docker-compose\\.ya?ml$",
+    "(^|/)requirements\\.txt$",
+    "(^|/)package(-lock)?\\.json$",
+    "(^|/)pyproject\\.toml$",
+    "(^|/)config\\.(py|json|ya?ml|toml)$",
+    "(^|/)\\.env($|\\.)"
+  ],
+  "required_doc_patterns": [
+    "(^|/)README\\.md$",
+    "(^|/)docs/",
+    "(^|/)CHANGELOG\\.md$"
+  ]
+}
